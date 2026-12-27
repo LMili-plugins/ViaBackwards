@@ -1,0 +1,41 @@
+name: Build and Release (LMili)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+
+      - name: Fetch upstream binary data (nbt/png not in snapshot)
+        run: |
+          curl -sL https://github.com/ViaVersion/ViaBackwards/archive/refs/heads/master.tar.gz -o /tmp/up.tgz || curl -sL https://github.com/ViaVersion/ViaBackwards/archive/refs/heads/main.tar.gz -o /tmp/up.tgz
+          mkdir -p /tmp/up && tar xzf /tmp/up.tgz -C /tmp/up --strip-components=1
+          cd /tmp/up && find . -name '*.nbt' -o -name '*.png' | while read f; do mkdir -p "$GITHUB_WORKSPACE/$(dirname "$f")"; cp "$f" "$GITHUB_WORKSPACE/$f"; done
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Build universal plugin jar
+        run: bash gradlew --no-daemon :viabackwards:shadowJar -x test --console=plain
+
+      - name: Release jar
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('build-{0}', github.run_number) }}
+          name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('build-{0}', github.run_number) }}
+          files: build/libs/ViaBackwards-*.jar
+          fail_on_unmatched_files: true
